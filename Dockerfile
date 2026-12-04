@@ -1,4 +1,4 @@
-FROM node:24.20.0-alpine
+FROM node:26.14.0-alpine
 
 EXPOSE 3000
 
