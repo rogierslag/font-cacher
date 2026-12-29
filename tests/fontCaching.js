@@ -64,6 +64,25 @@ test(
   },
 );
 
+test("font kits with the same kit value but different versions stay separate", async (t) => {
+  const urls = [];
+  const get = await proxy(t, (url) => {
+    urls.push(url);
+    return binary(Buffer.from([Number(new URL(url).searchParams.get("v"))]));
+  });
+  for (const version of [1, 2, 1, 2]) {
+    const response = await get(`/fontKit/font?kit=shared&v=${version}`);
+    assert.deepEqual(
+      Buffer.from(await response.arrayBuffer()),
+      Buffer.from([version]),
+    );
+  }
+  assert.deepEqual(urls, [
+    "https://fonts.gstatic.com/l/font?kit=shared&v=1",
+    "https://fonts.gstatic.com/l/font?kit=shared&v=2",
+  ]);
+});
+
 test(
   "overlapping misses for the same file never serve a partial body",
   { timeout: 5000 },
@@ -98,9 +117,9 @@ test(
   },
 );
 
-function cache(t, size) {
+function cache(t, size, random = 0.5) {
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1000 });
-  t.mock.method(Math, "random", () => 0.5);
+  t.mock.method(Math, "random", () => random);
   return createCache("test", size);
 }
 
@@ -113,27 +132,41 @@ test("eviction prefers the least recently read entry", (t) => {
   c.getFromCache("a");
   t.mock.timers.tick(1);
   c.addToCache("c", {}, "C");
+  assert.equal(c.stats().size, 3);
+  c.addToCache("c", {}, "updated");
+  assert.equal(c.stats().size, 3);
   t.mock.timers.tick(1);
   assert.equal(c.getFromCache("a").body, "A");
   c.addToCache("d", {}, "D");
   assert.equal(c.getFromCache("b"), null);
   assert.equal(c.getFromCache("d").body, "D");
-  assert.ok(c.stats().size <= 3);
+  assert.equal(c.stats().size, 3);
 });
 
-test(
-  "a one-entry cache retains the first item until replaced",
-  { todo: "Trimming starts as soon as the cache reaches its limit" },
-  (t) => {
-    const c = cache(t, 1);
-    c.addToCache("a", {}, "A");
-    assert.equal(c.getFromCache("a")?.body, "A");
+test("a one-entry cache retains the first item until replaced", (t) => {
+  const c = cache(t, 1);
+  c.addToCache("a", {}, "A");
+  assert.equal(c.getFromCache("a")?.body, "A");
+  t.mock.timers.tick(1);
+  c.addToCache("b", {}, "B");
+  assert.equal(c.getFromCache("a"), null);
+  assert.equal(c.getFromCache("b").body, "B");
+});
+
+test("sampled reads trim at 80% utilisation but leave smaller caches alone", (t) => {
+  const c = cache(t, 5, 0);
+  for (const key of ["a", "b", "c"]) {
+    c.addToCache(key, {}, key);
     t.mock.timers.tick(1);
-    c.addToCache("b", {}, "B");
-    assert.equal(c.getFromCache("a"), null);
-    assert.equal(c.getFromCache("b").body, "B");
-  },
-);
+  }
+  assert.equal(c.getFromCache("c").body, "c");
+  assert.equal(c.stats().size, 3);
+  c.addToCache("d", {}, "d");
+  assert.equal(c.stats().usageRatio, 0.8);
+  assert.equal(c.getFromCache("d").body, "d");
+  assert.equal(c.stats().size, 3);
+  assert.equal(c.getFromCache("a"), null);
+});
 
 test("hourly pruning expires entries by insertion time even after a hit", (t) => {
   t.mock.method(console, "log", () => {});

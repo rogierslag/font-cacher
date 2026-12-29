@@ -92,7 +92,7 @@ module.exports = function createCache(name, maxSize) {
     }
     cache.set(cacheKey, cacheValue);
 
-    if (cache.size >= maxSize) {
+    if (cache.size > maxSize) {
       log("info", `${name} cache clean required`);
       trimCache();
     }
