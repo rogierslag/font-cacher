@@ -6,7 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 for (const failure of [null, "register", "deregister"]) {
-  test(`Consul lifecycle: ${failure || "success"}`, async () => {
+  test(`Consul lifecycle: ${failure || "success"}`, async (t) => {
     const requests = [];
     const agent = http.createServer(async (req, res) => {
       let body = "";
@@ -24,6 +24,8 @@ for (const failure of [null, "register", "deregister"]) {
         CONSUL_HOST: "127.0.0.1",
         SERVICE_HOST: "127.0.0.1",
         PORT: "19117",
+        MAX_CSS_ENTRIES: "invalid",
+        MAX_FONT_ENTRIES: "",
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -43,6 +45,11 @@ for (const failure of [null, "register", "deregister"]) {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         assert.match(output, /Successfully registered/, output);
+        if (!failure)
+          await t.test(
+            "cache defaults and process memory statistics",
+            checkStats,
+          );
         child.kill("SIGTERM");
       }
       const [code, signal] = await exited;
@@ -75,4 +82,34 @@ for (const failure of [null, "register", "deregister"]) {
       await new Promise((resolve) => agent.close(resolve));
     }
   });
+}
+
+async function checkStats() {
+  const stats = async (name) => {
+    const response = await fetch("http://127.0.0.1:19117/_stats/" + name);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const memory = await stats("memory");
+  assert.ok(memory.serviceId);
+  for (const key of [
+    "rss",
+    "heapTotal",
+    "heapUsed",
+    "external",
+    "arrayBuffers",
+  ]) {
+    const bytes = memory.bytes[key];
+    assert.ok(Number.isInteger(bytes) && bytes >= 0);
+    assert.equal(
+      memory.megabytes[key],
+      Math.round((bytes * 100) / 1024 ** 2) / 100,
+    );
+  }
+  assert.ok(memory.bytes.rss > 0);
+  for (const name of ["css", "font", "fontKit"]) {
+    const cache = await stats(name);
+    assert.equal(cache.serviceId, memory.serviceId);
+    assert.equal(cache.maxSize, name === "css" ? 500 : 250);
+  }
 }
