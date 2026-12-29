@@ -10,16 +10,10 @@ test("missing and invalid cache settings fall back to the configured default", (
   assert.equal(parse("600", 250), 600);
 });
 
-test(
-  "non-finite cache settings cannot disable the size limit",
-  { todo: "The numeric parser accepts NaN and Infinity" },
-  () => {
-    assert.deepEqual(
-      ["NaN", "Infinity"].map((value) => parse(value, 250)),
-      [250, 250],
-    );
-  },
-);
+test("non-finite cache settings fall back to the configured default", () => {
+  for (const value of ["NaN", "Infinity", "-Infinity"])
+    assert.equal(parse(value, 250), 250, value);
+});
 
 test("statistics distinguish bypasses, misses, hits and replacements", (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
