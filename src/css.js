@@ -91,8 +91,6 @@ const css = async function css(ctx, retryCount = 0) {
   const headers = {
     "user-agent": userAgentString,
     accept: ctx.header["accept"],
-    "accept-language": ctx.header["accept-language"],
-    referer: ctx.header["referer"],
   };
   const forwardUrl = `https://fonts.googleapis.com${ctx.path}?${queryString}`;
   try {

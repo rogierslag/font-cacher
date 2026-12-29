@@ -25,14 +25,14 @@ The trade-off is that a cold cache still depends on Google. Of the 55,921 font f
 
 ## What does Google still see?
 
-On a cache miss Google sees the IP address of the proxy. We don't forward cookies or `X-Forwarded-For`.
+On a cache miss Google sees the IP address of the proxy. The only browser headers we forward are `User-Agent` and `Accept`. Google uses the browser information to select the font format.
 
-- For stylesheets we send the query string, `User-Agent`, `Accept`, `Accept-Language` and `Referer`. Google uses the browser information to select the font format.
-- For font files we send the requested path, `User-Agent` and `Accept`. For font kits we also include the query string.
+- For stylesheets we send the query string.
+- For font files we send the requested path. For font kits we also include the query string.
 
-A same-origin request can include the full page URL in the referrer. We could inadvertently tell Google which profile somebody visited. The [nginx example](#how-to-run-this-yourself) strips `Referer` for that reason.
+A same-origin request can include the full page URL in the referrer. We drop it along with cookies, visitor IP headers, language preferences and browser client hints. Node.js can still send its own defaults, such as `Accept-Language: *` and `Sec-Fetch-Mode: cors`.
 
-The same applies to the query string. Using `text=Magnet.me` for a logo makes sense. Using somebody's name to load just the characters needed for their profile sends that name to Google on a cache miss. The query and user agent can also end up in the generated CSS and cache logs.
+The query string still matters. Using `text=Magnet.me` for a logo makes sense. Using somebody's name to load just the characters needed for their profile sends that name to Google on a cache miss. The query and user agent can also end up in the generated CSS and cache logs.
 
 ## How we load fonts at Magnet.me
 
