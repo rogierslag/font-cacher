@@ -1,4 +1,5 @@
 const log = require("./log");
+const readFont = require("./readFont");
 const respondWithCache = require("./respondWithCache");
 const parseNumberOrDefault = require("./numberParser");
 
@@ -45,6 +46,9 @@ const fontKit = async function font(ctx, retryCount = 0) {
       headers,
     });
 
+    const buffer = await readFont(ctx, result);
+    if (!buffer) return;
+
     const responseHeaders = {
       "Access-Control-Allow-Origin": result.headers.get(
         "Access-Control-Allow-Origin",
@@ -58,8 +62,6 @@ const fontKit = async function font(ctx, retryCount = 0) {
       "x-content-type-options": result.headers.get("x-content-type-options"),
     };
 
-    // Buffer the binary data
-    const buffer = Buffer.from(await result.arrayBuffer());
     respondWithCache(ctx, addToCache(cacheKey, responseHeaders, buffer));
   } catch (e) {
     if (retryCount < 3) {
@@ -75,6 +77,7 @@ const fontKit = async function font(ctx, retryCount = 0) {
       "error",
       `Error occurred when fetching font data upstream: ${e.toString()}`,
     );
+    ctx.set("Cache-Control", "no-store");
     ctx.status = 503;
     ctx.body = "Upstream service failure";
   }
