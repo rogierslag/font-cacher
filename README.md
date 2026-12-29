@@ -32,7 +32,7 @@ On a cache miss Google sees the IP address of the proxy. The only browser header
 
 A same-origin request can include the full page URL in the referrer. We drop it along with cookies, visitor IP headers, language preferences and browser client hints. Node.js can still send its own defaults, such as `Accept-Language: *` and `Sec-Fetch-Mode: cors`.
 
-The query string still matters. Using `text=Magnet.me` for a logo makes sense. Using somebody's name to load just the characters needed for their profile sends that name to Google on a cache miss. The query and user agent can also end up in the generated CSS and cache logs.
+The query string still matters. Using `text=Magnet.me` for a logo makes sense. Using somebody's name to load just the characters needed for their profile sends that name to Google on a cache miss. The query and user agent can also end up in cache logs.
 
 ## How we load fonts at Magnet.me
 
@@ -96,6 +96,8 @@ The same checks help you explain which data you need under [GDPR Articles 5 and 
 Each process has three in-memory caches. Restarting it empties all three. Every hour it removes entries added more than seven days ago. Entries can be evicted sooner when a cache fills up. The limits count entries, so monitor memory separately.
 
 Both CSS endpoints vary on `User-Agent`. Preserve `Vary: User-Agent` at the edge. Internally, `/css` groups recognised browsers by name, major version and mobile status. `/css2` uses the full user agent, which can result in more entries for the same query.
+
+The JSON comment at the top of each stylesheet lists the returned typefaces and how we matched the request. For `/css` it shows the browser family, major version and mobile flag shared by that cache entry. For `/css2` it reports `full-user-agent`. A request that skips the cache reports `bypass`. We omit the raw query and user agent from the comment.
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |

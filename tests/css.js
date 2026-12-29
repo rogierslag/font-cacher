@@ -6,6 +6,11 @@ const Koa = require("koa");
 const router = require("koa-route");
 const parseCss = require("../src/cssParser");
 
+function diagnostic(body) {
+  assert.ok(body.startsWith("/*"));
+  return JSON.parse(body.slice(2, body.indexOf("*/")));
+}
+
 function assertLocalFontUrls(body) {
   const faces = parseCss(body);
   assert.ok(faces.length > 0, "stylesheet should contain font faces");
@@ -55,6 +60,12 @@ test("CSS proxy endpoints and response caching", async (t) => {
         status: 400,
         headers: { "Content-Type": "text/plain" },
       });
+    }
+    if (upstreamUrl.searchParams.has("comment")) {
+      return new Response(
+        fixture.replace("Source Sans Pro", "Example */ Name"),
+        { headers: { "Content-Type": "text/css" } },
+      );
     }
     const body =
       upstreamUrl.pathname === "/css2"
@@ -113,6 +124,47 @@ test("CSS proxy endpoints and response caching", async (t) => {
     );
   });
 
+  await t.test(
+    "shared CSS describes the browser group without identifying either visitor",
+    async () => {
+      const before = upstreamRequests.length;
+      const url = baseUrl + "&text=PrivateName";
+      const first = await originalFetch(url, { headers });
+      const body = await first.text();
+      const second = await originalFetch(url, {
+        headers: {
+          "User-Agent": headers["User-Agent"].replace(
+            "Windows NT 10.0",
+            "Windows NT 6.1",
+          ),
+        },
+      });
+      assert.equal(await second.text(), body);
+      assert.equal(upstreamRequests.length, before + 1);
+      assert.doesNotMatch(body, /Windows NT|PrivateName/);
+      assert.deepEqual(diagnostic(body), {
+        match: "browser",
+        browser: { name: "chrome", major: "130", mobile: false },
+        fonts: [{ family: "Source Sans Pro", weight: "400", style: "italic" }],
+      });
+    },
+  );
+
+  await t.test(
+    "mobile diagnostics preserve font names without ending the comment",
+    async () => {
+      const response = await originalFetch(baseUrl + "&comment", {
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36",
+        },
+      });
+      const details = diagnostic(await response.text());
+      assert.equal(details.browser.mobile, true);
+      assert.equal(details.fonts[0].family, "Example */ Name");
+    },
+  );
+
   for (const existing of ["Accept-Encoding", "User-Agent", "*"]) {
     await t.test(`preserves existing Vary: ${existing}`, async () => {
       const url = `${baseUrl}&vary=${encodeURIComponent(existing)}`;
@@ -137,7 +189,7 @@ test("CSS proxy endpoints and response caching", async (t) => {
           headers: { "User-Agent": "" },
         });
         assert.equal(response.headers.get("vary"), "User-Agent");
-        await response.text();
+        assert.equal(diagnostic(await response.text()).match, "bypass");
       }
       assert.equal(
         upstreamRequests.length,
@@ -186,6 +238,7 @@ test("CSS proxy endpoints and response caching", async (t) => {
         headers["User-Agent"],
       );
       const body = await response.text();
+      assert.doesNotMatch(body, /Hello|text=/);
       assert.match(body, /http:\/\/localhost:3000\/fontKit\/font\?kit=/);
       assertLocalFontUrls(body);
       assert.equal(response.headers.get("link"), null);
@@ -204,7 +257,19 @@ test("CSS proxy endpoints and response caching", async (t) => {
       };
       const response = await originalFetch(css2Url, { headers: otherHeaders });
       const body = await response.text();
-      assert.ok(body.includes(otherHeaders["User-Agent"]));
+      assert.ok(!body.includes(otherHeaders["User-Agent"]));
+      assert.equal(
+        upstreamRequests.at(-1).headers["user-agent"],
+        otherHeaders["User-Agent"],
+      );
+      assert.deepEqual(diagnostic(body), {
+        match: "full-user-agent",
+        fonts: ["italic", "normal"].map((style) => ({
+          family: "Crimson Pro",
+          weight: "200 900",
+          style,
+        })),
+      });
       assert.equal(upstreamRequests.length, before + 1);
       const hit = await originalFetch(css2Url, { headers: otherHeaders });
       assert.equal(await hit.text(), body);

@@ -37,32 +37,44 @@ function respondWithCache(ctx, cached) {
   ctx.body = cached.body;
 }
 
-function key(endpoint, querystring, userAgent) {
-  if (!userAgent) {
-    // We have no clue who we are talking to, so we let Google handle this
-    return null;
-  }
+function cacheVariant(endpoint, querystring, userAgent) {
+  const bypass = { cacheKey: null, match: "bypass" };
+  if (!userAgent) return bypass;
   if (endpoint === "/css2") {
-    // Let Google decide variable-font support for the complete user agent.
-    return `${endpoint}|${querystring}|${userAgent}`;
+    return {
+      cacheKey: `${endpoint}|${querystring}|${userAgent}`,
+      match: "full-user-agent",
+    };
   }
   try {
     const ua = parser(userAgent);
-    if (!ua.browser || !ua.browser.name) {
-      // Seems as a programmatic approach, so do not touch this and forward to Google
-      return null;
-    }
-    const isMobile = ua.device && ua.device.type === "mobile";
-    const browser = ua.browser.name.toLowerCase();
-    const version = ua.browser.major;
-    return `${endpoint}|${querystring}|${browser}${isMobile ? "-mobile" : ""}|${version}`;
+    if (!ua.browser?.name) return bypass;
+    const name = ua.browser.name.toLowerCase();
+    const major = ua.browser.major;
+    const mobile = ua.device?.type === "mobile";
+    return {
+      cacheKey: `${endpoint}|${querystring}|${name}${mobile ? "-mobile" : ""}|${major}`,
+      match: "browser",
+      browser: { name, major, mobile },
+    };
   } catch (e) {
-    log(
-      "error",
-      `Could not determine cache key for q=${querystring}; ua=${userAgent}. Got ${e}`,
-    );
-    return null;
+    log("error", `Could not determine CSS cache key. Got ${e}`);
+    return bypass;
   }
+}
+
+function diagnostic(match, browser, parsedCss) {
+  const fonts = new Map();
+  for (const { fontFamily, fontWeight, fontStyle } of parsedCss) {
+    const font = { family: fontFamily, weight: fontWeight, style: fontStyle };
+    fonts.set(JSON.stringify(font), font);
+  }
+  // An upstream font name must never terminate the CSS comment.
+  return JSON.stringify({
+    match,
+    browser,
+    fonts: [...fonts.values()],
+  }).replaceAll("*/", "*\\/");
 }
 
 function safeParsedCss(css) {
@@ -79,7 +91,11 @@ const css = async function css(ctx, retryCount = 0) {
   const userAgentString = ctx.header["user-agent"];
   const queryString = ctx.querystring;
 
-  const cacheKey = key(ctx.path, queryString, userAgentString);
+  const { cacheKey, match, browser } = cacheVariant(
+    ctx.path,
+    queryString,
+    userAgentString,
+  );
 
   const cached = getFromCache(cacheKey);
   if (cached) {
@@ -150,21 +166,8 @@ const css = async function css(ctx, retryCount = 0) {
       headersToCache["Last-Modified"] = result.headers.get("last-modified");
     }
 
-    const typefaceList = Array.from(
-      new Set(
-        parsedCss.map(
-          ({ fontFamily, fontWeight, fontStyle }) =>
-            `\t\t${fontFamily} ${fontWeight}${
-              fontStyle !== "normal" ? ` ${fontStyle}` : ""
-            }`,
-        ),
-      ),
-    )
-      .sort()
-      .join("\n");
-
-    // Add debugging params as comment
-    const cssToCache = `/*\nRequested query:\t${queryString}\nRequesting User-Agent:\t${userAgentString}\nProvided fonts and typefaces in response:\n${typefaceList}\n*/\n\n${replacedCss}`;
+    const details = diagnostic(match, browser, parsedCss);
+    const cssToCache = `/*\n${details}\n*/\n\n${replacedCss}`;
 
     respondWithCache(ctx, addToCache(cacheKey, headersToCache, cssToCache));
   } catch (e) {
