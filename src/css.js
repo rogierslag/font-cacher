@@ -123,7 +123,7 @@ const css = async function css(ctx, retryCount = 0) {
       );
 
     const parsedCss = safeParsedCss(replacedCss);
-    // Get the subset to push, but always add latin. `null` is for IE support
+    // Preload the requested subset, Latin and unlabelled legacy fonts.
     const requestedSubsets = [null, ctx.query.subset, "latin"];
     const links = parsedCss
       .filter((i) => requestedSubsets.includes(i.key))
@@ -144,7 +144,7 @@ const css = async function css(ctx, retryCount = 0) {
       Status: "200",
     };
     if (ctx.query.noPush === undefined) {
-      // Default push resources, but allow opting out
+      // Keep the existing opt-out for font preloads.
       headersToCache["Link"] = links;
     }
     if (result.headers.get("last-modified")) {
