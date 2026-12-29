@@ -8,7 +8,7 @@ function parseNumberOrDefault(
   }
 
   const number = Number(toParse);
-  if (isNaN(number)) {
+  if (!Number.isFinite(number)) {
     return defaultValue;
   }
   if (`${number}` !== toParse) {
